@@ -1,5 +1,4 @@
 import AppKit
-import AVFoundation
 import Combine
 import FreefallClient
 import FreefallCore
@@ -423,7 +422,6 @@ enum HistoryStore {
 final class PermissionsModel: ObservableObject {
     @Published var screen = CGPreflightScreenCaptureAccess()
     @Published var accessibility = AXIsProcessTrusted()
-    @Published var microphone = AVCaptureDevice.authorizationStatus(for: .audio) == .authorized
     var timer: Timer?
 
     func poll() {
@@ -433,7 +431,6 @@ final class PermissionsModel: ObservableObject {
     func refresh() {
         screen = CGPreflightScreenCaptureAccess()
         accessibility = AXIsProcessTrusted()
-        microphone = AVCaptureDevice.authorizationStatus(for: .audio) == .authorized
     }
     static func open(_ pane: String) {
         if let u = URL(string: "x-apple.systempreferences:com.apple.preference.security?\(pane)") { NSWorkspace.shared.open(u) }

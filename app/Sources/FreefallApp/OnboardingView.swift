@@ -9,6 +9,7 @@ struct OnboardingView: View {
 
     @ObservedObject var state: AppState
     @StateObject var perms = PermissionsModel()
+    @StateObject var mic = MicrophonePermission()
     @State var page: Page = .microphone
     @State var replied = false
     @State var keyDraft = ""
@@ -33,16 +34,19 @@ struct OnboardingView: View {
         .ignoresSafeArea()
         .animation(Theme.Motion.soft, value: page)
         .onAppear { perms.poll() }
-        .onChange(of: granted) { _, g in
-            if g, isPermissionPage {
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { next() }
-            }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            mic.refresh()
+        }
+        .task(id: granted ? page : nil) {
+            guard granted, isPermissionPage else { return }
+            do { try await Task.sleep(for: .milliseconds(600)) } catch { return }
+            if granted { next() }
         }
     }
 
     var granted: Bool {
         switch page {
-        case .microphone: return perms.microphone
+        case .microphone: return mic.status == .authorized
         case .screen: return perms.screen
         case .accessibility: return perms.accessibility
         case .model, .tryIt, .sayHi: return false
@@ -74,7 +78,7 @@ struct OnboardingView: View {
     var copy: Copy {
         switch page {
         case .microphone:
-            return Copy(title: "Let Freefall hear you", body: "Freefall listens only while you hold the talk keys. Audio goes to the model you pick and nowhere else.",
+            return Copy(title: "Let Freefall hear you", body: "Allow microphone access to talk to Freefall. You can skip this step and type instead.",
                         pane: "Privacy_Microphone", waiting: "Waiting for Microphone")
         case .screen:
             return Copy(title: "Let Freefall see your screen", body: "Freefall looks at your screen only while a task runs, so it knows where to click. Frames go to the model you pick and nowhere else.",
@@ -119,14 +123,31 @@ struct OnboardingView: View {
             }
         } else {
             HStack(spacing: 10) {
-                Button("Open System Settings") { PermissionsModel.open(c.pane) }.buttonStyle(PrimaryButton())
-                Button("Not now") { next() }.buttonStyle(SecondaryButton())
+                if granted {
+                    Button("Continue") { next() }.buttonStyle(PrimaryButton())
+                } else {
+                    let ask = page == .microphone && mic.status == .notDetermined
+                    Button(ask ? "Allow Microphone" : "Open System Settings") {
+                        if page == .microphone {
+                            Task { await mic.resolve { PermissionsModel.open(c.pane) } }
+                        } else {
+                            PermissionsModel.open(c.pane)
+                        }
+                    }.buttonStyle(PrimaryButton()).disabled(mic.requesting)
+                    Button("Not now") { next() }.buttonStyle(SecondaryButton()).disabled(mic.requesting)
+                }
             }
             .padding(.bottom, 14)
             HStack(spacing: 6) {
                 if granted {
                     Image(systemName: "checkmark.circle.fill").foregroundStyle(P.landed).font(.system(size: 12))
                     Text("Done").font(T.callout).foregroundStyle(P.ink2)
+                } else if page == .microphone && !mic.requesting {
+                    if mic.status == .denied {
+                        Text("Turn on Freefall in Privacy & Security → Microphone.").font(T.callout).foregroundStyle(P.ink2)
+                    } else if mic.status == .restricted {
+                        Text("Your Mac restricts microphone access.").font(T.callout).foregroundStyle(P.ink2)
+                    }
                 } else {
                     ProgressView().controlSize(.mini)
                     Text(c.waiting).font(T.callout).foregroundStyle(P.ink2)
